@@ -16,3 +16,7 @@ Options -Indexes
 <Files "demo-config.php">
   Require all denied
 </Files>
+# Phone rules for demo.php and the notes that come with the client zip: not for visitors or search engines
+<FilesMatch "^(demo-rules\.php|DEPLOY\.txt|SEO-GUIDE\.md)$">
+  Require all denied
+</FilesMatch>

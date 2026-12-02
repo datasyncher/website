@@ -75,13 +75,28 @@ $company = one_line((string)($body['company'] ?? ''), 200);
 $subject = one_line((string)($body['subject'] ?? ''), 200);
 $message = mb_substr(trim((string)($body['message'] ?? '')), 0, 4000);
 if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) { fail(422, 'Please enter your name and a valid email address.'); }
-if ($kind === 'demo' && $company === '') { fail(422, 'Name, company and a valid work email are required.'); }
-if ($kind === 'message' && $message === '') { fail(422, 'Please write a message.'); }
+// Client feedback v5: company is required on both forms; subject and message on "Send a message".
+if ($company === '') { fail(422, 'Please enter your company.'); }
+if ($kind === 'message' && ($subject === '' || $message === '')) { fail(422, 'Please enter a subject and a message.'); }
+// Phone (optional, client feedback v5): E.164 with the chosen country's dial code and an allowed national number length
+// (demo-rules.php, generated from libphonenumber-js by scripts/gen-phone-rules.mjs).
+$phone = one_line((string)($body['phone'] ?? ''), 40);
+$country = strtoupper(one_line((string)($body['country'] ?? ''), 4));
+$countryName = one_line((string)($body['countryName'] ?? ''), 100);
+if ($phone !== '') {
+  $phoneRules = @include __DIR__ . '/demo-rules.php';
+  $r = is_array($phoneRules) ? ($phoneRules['phone'][$country] ?? null) : null;
+  $dial = $r ? (string)$r['dial'] : '';
+  if ($r === null || !preg_match('/^\+\d{6,15}$/', $phone) || strpos($phone, '+' . $dial) !== 0 || !in_array(strlen($phone) - 1 - strlen($dial), $r['len'], true)) {
+    fail(422, 'Please enter a valid phone number for the chosen country.');
+  }
+}
 $sources = array_slice(array_map(fn($s) => one_line((string)$s, 80), is_array($body['sources'] ?? null) ? $body['sources'] : []), 0, 20);
 $why = human_check_fails($body, $captchaSecret, $dir);
 if ($why !== null) { fail(403, $why); }
 
-$record = ['kind' => $kind, 'name' => $name, 'email' => $email, 'company' => $company, 'subject' => $subject,
+$record = ['kind' => $kind, 'name' => $name, 'email' => $email, 'company' => $company, 'phone' => $phone,
+  'country' => $phone !== '' ? $countryName : '', 'subject' => $subject,
   'sources' => $sources, 'message' => $message, 'receivedAt' => gmdate('c')];
 @file_put_contents($dir . '/requests.jsonl', json_encode($record) . "\n", FILE_APPEND | LOCK_EX);
 
@@ -90,6 +105,7 @@ $h = fn(string $s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 $title = $kind === 'demo' ? 'New demo request' : 'New message from the website';
 $rows = [['Name', $name], ['Email', $email]];
 if ($company !== '') { $rows[] = ['Company', $company]; }
+if ($phone !== '') { $rows[] = ['Phone', $phone . ($countryName !== '' ? " ($countryName)" : '')]; }
 if ($kind === 'demo') { $rows[] = ['Systems to connect', $sources ? implode(', ', $sources) : 'Not specified']; }
 if ($kind === 'message' && $subject !== '') { $rows[] = ['Subject', $subject]; }
 $rows[] = ['Received', gmdate('j M Y, H:i') . ' UTC'];
